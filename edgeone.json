@@ -1,0 +1,5 @@
+{
+  "installCommand": "echo 'Using prebuilt Unity Web files'",
+  "buildCommand": "node tools/check-web.cjs",
+  "outputDirectory": "./Web"
+}

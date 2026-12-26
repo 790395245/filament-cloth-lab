@@ -1,0 +1,33 @@
+# Local archives, captures and the previous viewer
+/Filament-Web.zip
+/FilamentBuild-*/
+/Web实测/
+/原网页预览/
+/使用说明.md
+/Model/Export/
+*.blend[0-9]*
+*.blend@
+# Unity (also see Filament/.gitignore)
+/Filament/Library/
+/Filament/Logs/
+/Filament/Temp/
+/Filament/UserSettings/
+/Filament/MemoryCaptures/
+/Filament/Recordings/
+# Local configuration
+.env
+.env.*
+!.env.example
+.edgeone/
+*.p12
+*.pfx
+*.pem
+*.key
+*.keystore
+*.mobileprovision
+*.log
+__pycache__/
+*.pyc
+.DS_Store
+.vscode/
+.idea/

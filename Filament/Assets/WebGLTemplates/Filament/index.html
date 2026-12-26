@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1,user-scalable=no">
+<title>Filament · 织物试验室</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2050%2050%22%3E%3Crect%20width%3D%2250%22%20height%3D%2250%22%20rx%3D%2212%22%20fill%3D%22%23191820%22%2F%3E%3Cpath%20d%3D%22M4%2034C9%2016%2040%203%2040%2012S12%2037%208%2032C1%2023%2035%201%2033%208S24%2042%2017%2038C7%2033%2018%204%2023%205C33%206%205%2036%204%2034Z%22%20transform%3D%22translate%283%2C3%29%22%20stroke%3D%22%23e7c8a3%22%20stroke-width%3D%222.4%22%20fill%3D%22none%22%20stroke-linecap%3D%22round%22%2F%3E%3C%2Fsvg%3E">
+<style>
+:root{color:#322933;--accent:#873956;--muted:#766c76;--edge:clamp(20px,4vw,76px);font:14px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
+*{box-sizing:border-box;user-select:none}
+body{margin:0;overflow:hidden;background:#f3efed}canvas{display:block;position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+button{cursor:pointer;font:inherit;color:inherit;background:none;border:0;padding:0;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+header,footer{position:absolute;left:var(--edge);right:var(--edge);display:flex;align-items:center;justify-content:space-between;pointer-events:none;gap:16px}
+header{top:5vh}header>div,footer>div{display:flex;align-items:center}header nav,aside,button{pointer-events:auto}
+nav{display:flex;gap:8px;align-items:center}nav button,.panelBtn{padding:10px 15px;border-radius:30px;background:#fffffff0;box-shadow:0 2px 14px #4d37380b;font-weight:500;font-size:13px}
+nav button:hover,.panelBtn:hover{background:#fff;box-shadow:0 2px 11px #4d37381a}svg{display:block;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.55;stroke-linejoin:round;stroke-linecap:round}
+.logo{font:italic 36px/1 "Baskerville","Times New Roman",serif;letter-spacing:-1.65px}.brand{border-left:1px solid #c9c0be;margin-left:18px;padding:3px 0 3px 18px;letter-spacing:2px;font-size:12px}
+#mark{width:39px;height:39px;margin-right:9px;stroke:var(--accent);stroke-width:1.9}
+aside{position:absolute;left:var(--edge);top:49%;width:202px;transform:translateY(-50%);padding:0}
+small{font:500 10px/1.5 -apple-system,BlinkMacSystemFont,sans-serif;letter-spacing:2.6px;color:var(--muted)}
+h1{margin:9px 0 21px;font-size:27px;font-weight:500;letter-spacing:.04em}h1 i{font:italic 19px "Baskerville",serif;color:#8e7b80;letter-spacing:0;margin-left:11px}
+#colors{display:flex;gap:16px;margin:0 0 33px 4px}
+#colors button{width:32px;height:32px;border-radius:50%;background:linear-gradient(138deg,#ffffff29,#ffffff06 42%,#0002 78%),var(--ink);box-shadow:inset 0 0 0 1px #3022340a,0 3px 7px #3921360d}
+#colors button.current{outline:1px solid currentColor;outline-offset:4px}
+.group{display:flex;align-items:center;justify-content:space-between;font-size:13px;font-weight:500}
+output{font:13px ui-monospace,"SF Mono",monospace;color:var(--accent)}
+input{--v:42%;appearance:none;width:100%;height:21px;margin:6px 0 20px;background:linear-gradient(to right,var(--accent) var(--v),#d4cbc9 var(--v)) center/100% 2px no-repeat;cursor:pointer}
+input::-webkit-slider-thumb{appearance:none;width:14px;height:14px;border-radius:50%;background:white;box-shadow:0 1px 5px #39213625;border:3px solid var(--accent)}
+input::-moz-range-thumb{background:white;border:3px solid var(--accent);width:9px;height:9px;border-radius:50%}
+#styles{display:flex;box-shadow:0 0 0 1px #5c39431a;border-radius:10px;background:#fdfafa70;padding:4px}
+#styles button{flex:1;font-size:13px;padding:8px 0;border-radius:7px;color:#786b74}
+#styles .current{background:#3b3039;color:#fff}footer{bottom:5vh}
+#guide{font-size:13px;gap:19px;color:#6f6269}#guide span{display:flex;align-items:center;gap:7px}
+#guide b{font-weight:500;color:#382730}
+.meter{flex-direction:column;align-items:flex-end;gap:7px}.meter label{font-size:11px;color:#796b72;letter-spacing:.14em}
+#read{font:400 38px/1 "Baskerville","Times New Roman",serif;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.meter em{font:italic 21px "Baskerville",serif;color:#796b72}
+#gauge{width:134px;height:10px;background:repeating-linear-gradient(to right,#b8a8ac 0 1px,transparent 1px 7px);position:relative}
+#gauge:after{content:"";background:var(--accent);width:2px;height:14px;position:absolute;top:-2px;left:var(--g,0)}
+#handle{pointer-events:none;position:absolute;border-radius:100%;width:22px;height:22px;transform:translate(-50%,-50%);border:1px solid white;box-shadow:0 0 0 1px #210d252f;display:none}
+#handle:after{content:"";position:absolute;inset:8px;background:white;border-radius:50%}
+#mini{display:none}#err{position:fixed;inset:36% 12% auto;text-align:center;padding:30px;background:white;border-radius:20px}
+@media(max-width:870px){.brand{display:none}aside{width:164px}#colors{gap:12px}#colors button{width:26px;height:26px}h1 i{display:none}#guide{gap:11px;font-size:12px}}
+@media(max-width:690px),(max-height:510px){
+#mini{display:flex}nav button{width:36px;height:36px;padding:0}nav button span{display:none}#mark{width:30px;height:30px;margin-right:5px}.logo{font-size:28px}header{top:20px}
+aside{display:none;top:80px;left:auto;right:var(--edge);transform:none;width:202px;padding:18px;background:#faf8f7fa;border-radius:15px;box-shadow:0 16px 40px #32233217;max-height:calc(100vh - 105px);overflow:auto}
+aside.expanded{display:block}h1{font-size:22px}#guide span:not(:first-child){display:none}footer{bottom:24px}#gauge{width:90px}#read{font-size:28px}.meter label{font-size:10px}#guide{background:#ffffffe0;border-radius:20px;padding:8px 11px}
+}
+
+:root{color:#f7f2ed;--accent:#e0bb94;--muted:#bbb5b8}
+body{background:#101017}
+#mark{stroke:#e7c8a3}
+nav button,nav button:hover{box-shadow:none;color:#eee9e7;background:rgba(23,22,30,.68);border:1px solid #ffffff29;backdrop-filter:blur(15px)}
+nav button:hover,#styles button:hover{background:#69575277}
+nav button.on{color:#ebc49b}
+h1 i,.meter label,.meter em{color:#c4baba}
+.brand{border-color:#ffffff38}
+#colors button{box-shadow:inset 0 0 0 1px #ffffff3d}
+#colors button.current{outline-color:var(--accent)}
+input{background:linear-gradient(to right,var(--accent) var(--v),#ffffff35 var(--v)) center/100% 1.5px no-repeat}
+#styles{background:#ffffff0b;box-shadow:0 0 0 1px #ffffff26}
+#styles button{color:#c6c1c6}
+#styles .current,#styles .current:hover{background:#f3e6d7;color:#221f26}
+#guide{color:#d5ced1}#guide b{color:white}
+footer{text-shadow:0 1px 6px #130e17}
+#controls{margin-top:22px;display:flex;align-items:center;justify-content:space-between}
+#rip{font-size:13px}
+#rip i{width:31px;height:18px;border-radius:20px;background:#695f67;padding:3px}
+#rip i:before{content:'';display:block;width:12px;height:12px;border-radius:50%;background:white;transition:transform .2s}
+#rip.on i{background:#c39970}#rip.on i:before{transform:translateX(13px)}
+#lock{font-size:12px;color:#d0c2b4}
+#lock.on{color:#fff3dc;border-bottom:1px solid #dfbd95}
+#read{font-variant-numeric:tabular-nums}
+#err{color:#442c31}#gauge{background:repeating-linear-gradient(to right,#c2bab688 0 1px,transparent 1px 7px)}
+#guide span{white-space:nowrap}
+aside{top:49%}
+@media(max-width:980px){#guide span:nth-child(4){display:none}aside{width:172px}#colors{gap:11px}}
+@media(max-width:690px),(max-height:510px){
+  aside{background:#17171ef7;top:73px;width:214px}#guide{background:#1b1923c0}
+  #mark{width:24px}.logo{font-size:25px}nav{gap:5px}
+}
+
+body.clean header,body.clean footer,body.clean aside,body.clean #handle{display:none!important}
+#stop{display:none;position:fixed;z-index:7;right:var(--edge);top:5vh;font-size:13px;color:#fff9ed;background:#17171ed4;border:1px solid #ffffff29;padding:10px 14px;border-radius:40px}
+body.showing #stop{display:flex}
+body.showing canvas{cursor:pointer!important}
+@media(max-width:365px){.logo{font-size:22px}nav{gap:3px}nav button{width:31px;height:31px}header{gap:5px}#mark{display:none}}
+#pose{gap:8px}
+#pose .arrow{width:13px;height:13px;transition:transform .16s}
+#pose[aria-expanded=true] .arrow{transform:rotate(180deg)}
+#poseBox[hidden],body.clean #poseBox{display:none}
+#poseBox{position:absolute;right:var(--edge);top:calc(5vh + 53px);padding:17px 16px 12px;width:min(346px,calc(100vw - var(--edge)*2));max-height:calc(95vh - 75px);overflow:auto;z-index:4;color:#faf1e9;background:#171720f7;border-radius:19px;border:1px solid #ffffff24;box-shadow:0 20px 56px #06060e77;backdrop-filter:blur(16px);scrollbar-width:thin}
+#poseBox .head,#poseBox .foot{display:flex;justify-content:space-between;align-items:center;gap:10px}
+#poseBox .head{margin:0 2px 14px}
+#poseBox .head strong{font-weight:550;font-size:15px;letter-spacing:.09em}
+#poseBox small{letter-spacing:.035em;font-size:11px;color:#bfbac2}
+#poseGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+#poseGrid button{position:relative;flex-direction:column;gap:0;overflow:hidden;background:#282832;border-radius:9px;border:1px solid #ffffff14;padding:0}
+#poseGrid button img{width:100%;display:block;object-fit:cover}
+#poseGrid button b{position:absolute;top:7px;left:7px;color:#f1e6d9b8;font:italic 12px Georgia}
+#poseGrid button span{padding:7px 0 8px;font-size:12px}
+#poseGrid button[aria-pressed=true]{border-color:#e3b488;color:#241d1b;background:#efcfac}
+#poseGrid button:hover{border-color:#e3b488}
+#poseBox .foot{margin-top:14px;padding-top:9px;border-top:1px solid #ffffff19}
+#poseBox .foot button{font-size:12px;height:28px}
+#motion{padding:0}
+#motion i{height:16px;width:28px;padding:3px;display:block;background:#615963;border-radius:18px}
+#motion i:after{content:"";display:block;height:10px;width:10px;background:white;border-radius:50%}
+#motion[aria-pressed=true] i{background:#bd9065}
+#motion[aria-pressed=true] i:after{transform:translateX(12px)}
+#dismiss{color:var(--accent);padding:0 5px}
+@media(max-width:690px),(max-height:510px){#pose .arrow{display:none}#poseBox{top:66px;max-height:calc(100dvh - 82px)}}
+@media(max-width:320px){.logo{font-size:20px}header{gap:3px}nav button{width:28px;height:28px}}
+
+
+#stage{width:100vw;height:100vh;height:100dvh;outline:0;display:block}
+body{background:#16161e}
+#err{z-index:20;overflow-wrap:anywhere}
+#loading{position:fixed;inset:0;display:grid;align-content:center;justify-items:center;gap:24px;color:#f6e1cc;z-index:9;background:radial-gradient(ellipse at 57% 37%,#38394d,#17171f 74%);transition:opacity .28s}
+#loading[hidden]{display:none}
+#loading .logo{font-size:52px}
+#loading progress{width:min(256px,62vw);height:3px;appearance:none;border:none;background:#ffffff24;color:#f1c690}
+#loading progress::-webkit-progress-bar{background:#ffffff15}
+#loading progress::-webkit-progress-value{background:#f1c690}
+#loading progress::-moz-progress-bar{background:#f1c690}
+#loading small{color:#dccab9;font-size:12px;letter-spacing:.1em}
+footer{pointer-events:none}
+/* Keep the full figure clear of controls on portrait screens. */
+@media(max-width:690px) and (orientation:portrait){
+  footer{bottom:clamp(6px,1.4dvh,14px);gap:8px}
+  #guide{padding:4px 8px;font-size:11px}
+  #guide svg{width:14px;height:14px}
+  .meter{flex-direction:row;align-items:center;gap:9px}
+  .meter label{display:none}
+  #read{font-size:clamp(19px,2.9dvh,24px)}
+  .meter em{font-size:15px}
+  #gauge{width:65px;height:8px}
+  #gauge:after{height:12px}
+}
+@media(max-width:355px){#gauge{width:38px}}
+</style>
+<body>
+<div id="loading"><span class="logo">Filament</span><progress max="1" value="0"></progress><small>载入织物试验室</small></div>
+<canvas tabindex="0" id="stage" aria-label="丝袜三维模型，按住布面向外拖动，拖动空白处旋转视角"></canvas>
+<header><div><svg id="mark" viewBox="0 0 44 44"><path d="M4 34C9 16 40 3 40 12S12 37 8 32C1 23 35 1 33 8S24 42 17 38C7 33 18 4 23 5C33 6 5 36 4 34Z"/></svg><span class="logo" title="按 H 隐藏或恢复界面">Filament</span><span class="brand">织物试验室</span></div>
+<nav><button id="mini" aria-label="面料设置"><svg viewBox="0 0 24 24"><path d="M3 7h5m4 0h9M3 17h9m4 0h5"/><circle cx="10" cy="7" r="2"/><circle cx="14" cy="17" r="2"/></svg></button>
+<button id="demo" title="实时演示 · D" aria-label="播放实时演示"><svg viewBox="0 0 24 24"><path d="M6 4L20 12L6 20Z"/></svg><span>演示</span></button><button id="pose" class="on" aria-expanded="false" aria-controls="poseBox" aria-label="切换站姿，当前为侧向轻点" title="选择站姿 · 3 / 5 / 7"><svg viewBox="0 0 24 24"><path d="M2 12h4l3-8 5 16 3-8h5"/></svg><span>站姿 · 侧向轻点</span><svg class="arrow" viewBox="0 0 14 14"><path d="m3 5 4 4 4-4"/></svg></button><button id="cam" aria-label="切换全景与足部特写"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="6.7"/><path d="m15 15 6 6M7 10h6m-3-3v6"/></svg><span>足部特写</span></button>
+<button id="undo" aria-label="复位视角和布料"><svg viewBox="0 0 24 24"><path d="M4 5v6h6M4.6 10A8 8 0 1 1 6 17"/></svg><span>复位</span></button></nav></header><button id="stop"><svg viewBox="0 0 24 24"><path d="M6 6L18 18M6 18L18 6"/></svg>退出演示</button>
+<section id="poseBox" aria-label="站姿选择" hidden>
+<div class="head"><strong>选择站姿</strong><small>数字键 3 / 5 / 7</small></div>
+<div id="poseGrid">
+<button aria-label="侧向轻点" aria-keyshortcuts="3" aria-pressed="true"><img src="pose3.jpg" alt="" draggable="false"><b>3</b><span>侧向轻点</span></button>
+<button aria-label="双脚踮起" aria-keyshortcuts="5" aria-pressed="false"><img src="pose5.jpg" alt="" draggable="false"><b>5</b><span>双脚踮起</span></button>
+<button aria-label="并拢静立" aria-keyshortcuts="7" aria-pressed="false"><img src="pose7.jpg" alt="" draggable="false"><b>7</b><span>并拢静立</span></button>
+</div>
+<div class="foot"><button id="motion" aria-pressed="true" title="暂停或继续动作 · P"><i></i><span>自然动作</span></button><button id="dismiss">收起</button></div>
+</section>
+<aside><small>FABRIC &nbsp; / &nbsp; 面料</small>
+<h1><span id="name">墨黑</span><i id="english">Noir</i></h1><div id="colors"></div>
+<label class="group" for="den">厚度 <output id="denVal"></output></label>
+<input type="range" id="den" value="34" min="10" max="100" step="1">
+<label class="group" for="spring">回弹速度 <output id="springVal"></output></label>
+<input type="range" id="spring" value="65" min="0" max="100">
+<div id="styles"><button class="current">素面</button><button>菱纹</button><button>应变</button></div>
+<div id="controls"><button id="rip" aria-pressed="false" title="持续拉伸 11 厘米以上，关闭可修复"><i></i>撕裂</button><button id="lock" title="拖拽时按空格可固定">固定拉点</button></div></aside>
+<footer><div id="guide"><span><svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="7"/><path d="M5 10h14m-7-8v8M8 8V6l2-2v4" /></svg><b>按住布面拖拽</b></span><span>拖动空白处旋转</span><span>滚轮缩放</span><span>空格固定拉点</span></div>
+<div class="meter"><label>拉伸距离</label><div><span id="read">0.0</span> <em>cm</em></div><div id="gauge"></div></div></footer>
+<div id="handle"></div><div hidden id="err"></div>
+<script>
+const webBuild={
+ dataUrl:"Build/{{{ DATA_FILENAME }}}",
+ frameworkUrl:"Build/{{{ FRAMEWORK_FILENAME }}}",
+ codeUrl:"Build/{{{ CODE_FILENAME }}}",
+ streamingAssetsUrl:"StreamingAssets",
+ arguments:[],
+ companyName:"Filament Studio",productName:"Filament",productVersion:"1.0",
+ devicePixelRatio:Math.min(2,window.devicePixelRatio||1,Math.sqrt(5800000/(innerWidth*innerHeight))),
+ matchWebGLToCanvasSize:true,
+ showBanner:(msg,type)=>type==='error'?window.showFailure(msg):console.warn(msg)
+};
+const loaderURL="Build/{{{ LOADER_FILENAME }}}";
+</script>
+<script src="studio.js"></script>
+</body>
+</html>

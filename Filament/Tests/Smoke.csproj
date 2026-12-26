@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../Assets/Filament/Scripts/Membrane.cs" />
+    <None Include="../Assets/Filament/Resources/Form.bytes" Link="Form.bytes" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
