@@ -52,6 +52,7 @@ namespace Filament {
                 case "dye": dye=(Colour)Mathf.Clamp(a.i,0,Dyes.Length-1);break;
                 case "weave": weave=(Weave)Mathf.Clamp(a.i,0,2);break;
                 case "density": denier=Mathf.Clamp(a.v,10,100);break;
+                case "gloss": gloss=Mathf.Clamp01(a.v);break;
                 case "return": returnSpeed=Mathf.Clamp01(a.v);break;
                 case "idle": idle=!idle;break;
                 case "rip": allowRuns=!allowRuns;break;

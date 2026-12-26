@@ -75,13 +75,13 @@ colors.forEach(([name,eng,ink],i)=>{
 [...$('#styles').children].forEach((el,i)=>el.onclick=()=>{
  $('#styles .current').classList.remove('current');el.classList.add('current');send('weave',i);
 });
-for(const id of ['den','spring']){
+for(const id of ['den','gloss','spring']){
  const input=$('#'+id);
  function display(){
   $('#'+id+'Val').textContent=input.value+(id==='den'?' D':'%');
   input.style.setProperty('--v',(input.value-input.min)/(input.max-input.min)*100+'%');
  }
- input.oninput=()=>{display();send(id==='den'?'density':'return',0,+input.value/(id==='den'?1:100))};display();
+ input.oninput=()=>{display();send(id==='den'?'density':id==='gloss'?'gloss':'return',0,+input.value/(id==='den'?1:100))};display();
 }
 addEventListener('keydown',e=>{
  if(e.metaKey||e.ctrlKey||e.altKey||e.repeat)return;

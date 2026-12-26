@@ -3,6 +3,7 @@ Shader "Filament/Double Knit"
     Properties
     {
         _Dye ("Dye", Vector) = (.063,.049,.079,1)
+        _Gloss ("Lustre", Range(0,1)) = .68
         _Den ("Denier", Range(10,100)) = 34
         _Mode ("Pattern", Float) = 0
         [HideInInspector] _Kind ("Surface", Float) = 0
@@ -32,7 +33,7 @@ Shader "Filament/Double Knit"
             #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
             CBUFFER_START(UnityPerMaterial)
             float4 _Dye, _Wound;
-            float _Den, _Mode, _Kind, _Side, _Leg, _Stance;
+            float _Gloss, _Den, _Mode, _Kind, _Side, _Leg, _Stance;
             float3 _Lens;
             float4 _Rig[12], _Hem;
             CBUFFER_END
@@ -54,11 +55,16 @@ float3 framePoint(int k,float4 p) {
     return float3(dot(_Rig[k],p),dot(_Rig[k+1],p),dot(_Rig[k+2],p));
 }
 float3 skinPose(float4 p,float3 rest) {
-    float foot=1.0-smoothstep(.106,.144,rest.z);
+    // Integrated joint curve, shared with Membrane.Project.
+    float radius=.009+.039*smoothstep(.001,.035,rest.y);
+    float t=clamp((rest.z-.141)/radius,-1.,1.);
+    float foot=.5-t*(.75-.25*t*t);
+    float arc=.1875*radius*(1.-t*t)*(1.-t*t)*p.w;
     float ankle=smoothstep(.055,.130,rest.y);
     float width=.224-.072*smoothstep(-.021,.061,rest.z);
     float knee=smoothstep(-.5,.5,(rest.y-.494)/width);
     float3 v=lerp(framePoint(0,p),framePoint(3,p),foot);
+    v+=arc*float3(_Rig[0].z-_Rig[3].z,_Rig[1].z-_Rig[4].z,_Rig[2].z-_Rig[5].z);
     v=lerp(v,framePoint(6,p),ankle);
     v=lerp(v,framePoint(9,p),knee);
     if(rest.y>.38 && rest.y<.61 && p.w>0.0){
@@ -95,7 +101,7 @@ float3 displace(float3 pos,float3 rest,float leg,float stance) {
 }
 float3 deformNormal(float3 n,float3 rest,float leg,float stance) {
     if(abs(leg)<.5)return normalize(float3(n.x-n.y*_Hem.z,n.y,n.z));
-    if(rest.y>.381 && rest.y<.607){
+    if((rest.y>.381 && rest.y<.607) || rest.y<.132){
         // Rebuild the normal from two deformed tangents, including the fold
         // on the back. One of the legs is reflected by the rig.
         float3 t=normalize(cross(n,abs(n.x)<.89?float3(1,0,0):float3(0,1,0)))*.00035;
@@ -180,52 +186,121 @@ float4 shade(float3 world, float3 rest, float3 normalWS,float3 view,float2 uv,fl
         float3 tint=lerp(float3(.34,.25,.297),float3(.99,.959,.945),smoothstep(.01,1.14,diff));
         color=albedo*tint+float3(.121,.108,.122)*fill+cool*(.136*blue+.092*kick+.060*fres);
         color+=warm*(.029*strip+.028*hot+.052*bounce);
-        float ao=pow(sat(uv.x),1.76);
+        // Nail bed, narrow free edge and fine folds under the translucent toe.
+        // Normalized local ellipses are aligned with each distal phalanx.
+        if(rest.z>.119 && rest.y<.042 && rest.y>.009) {
+            float3 p=rest*1000.;
+            float4 box=p.x < -10.5 ? float4(-20.0,183.7,7.21,6.24):
+                       p.x < 7.5 ? float4(.1,176.8,4.90,5.14):
+                       p.x < 21.3 ? float4(14.3,170.5,4.60,4.49):
+                       p.x < 34.9 ? float4(27.4,161.1,4.30,4.04):
+                       float4(40.8,147.7,3.22,3.18);
+            float2 local=(p.xz-box.xy)/box.zw;
+            local.x+=clamp(box.x*.005,-.10,.15)*local.y;
+            local.y+=.112*local.x*local.x;
+            float2 a=abs(local);
+            float d=dot(a*a,a);
+            float aa=clamp(fwidth(d),.055,.76);
+            float cover=smoothstep(10.2,15.,p.y);
+            float nail=(1.-smoothstep(.89-aa,1.03+aa,d))*cover;
+            float rimLine=band(d,1.12,.08,aa+.095)*cover;
+            float ridge=band(local.y,-1.68-.135*local.x*local.x,.056,.14)*sat(1.-a.x*.66)*cover;
+            float edgeLight=smoothstep(.56,.89,local.y);
+            color=lerp(color,color*float3(1.018,.913,.959)+float3(.028,.012,.015),nail);
+            color+=nail*(.041+.058*edgeLight+.075*hot+.020*cos(local.x*3.14))*float3(1.,.86,.78);
+            color*=1.-.046*rimLine-.04*ridge;
+        }
+        float forefoot=smoothstep(.110,.156,rest.z+.31*rest.x)*(1.-smoothstep(.032,.065,rest.y));
+        float ao=pow(sat(uv.x),lerp(1.76,1.05,forefoot));
+        // A little diffuse bounce from the neighbouring surfaces reduces
+        // harsh dark intervals where the toes meet under the knit.
+        float3 wrap=albedo*float3(.80,.74,.75)+float3(.06,.054,.064)*fill;
+        color=lerp(color,wrap,forefoot*(.26+.10*(1.-ao)));
         // Contact darkening under the detached fabric, and between the toes.
         float sep=smoothstep(.0002,.005,strain)*(1.0-.68*smoothstep(.009,.076,strain));
-        color*=lerp(float3(.37,.235,.21),float3(1,1,1),ao)*ambient;
+        color*=lerp(float3(.37,.235,.21)+forefoot*float3(.124,.138,.154),float3(1,1,1),ao)*ambient;
         color*=1.0-float3(.13,.16,.18)*sep;
         return float4(color+grain*.018,1.0);
     }
-    // Knit coordinates travel with the surface. Derivatives suppress moiré.
+    // The two tangent directions follow the knit in the current deformation.
+    // Solve for dP/dv up to scale so the UV seam and a mirrored leg agree.
+    float3 px=ddx(world),py=ddy(world);
+    float3 along=py*ddx(uv.x)-px*ddy(uv.x);
+    along-=dot(n,along)*n;
+    float3 fallback=float3(.015,1.0-smoothstep(.71,.842,v),-smoothstep(.72,.837,v));
+    if(dot(along,along)<1.0e-21)along=fallback-dot(fallback,n)*n;
+    float3 warp=along*rsqrt(max(1e-24,dot(along,along)));
+    float3 course=cross(n,warp);
+    float dorsal=smoothstep(.045,.129,rest.z)*(1.0-smoothstep(.056,.102,rest.y));
+    float ankle=1.0-smoothstep(.102,.158,rest.y);
+    float instep=ankle*smoothstep(.012,.062,rest.z);
+    float toePad=smoothstep(.118,.171,rest.z+.27*rest.x)*ankle;
+    // The stronger toe yarn starts in a shallow arc across the metatarsals.
+    float toeLine=rest.z+.30*rest.x+.00225*sin(55.*rest.x+.25)-.151;
+    float toe=dorsal*smoothstep(-.0018,.0018,toeLine);
+    float joinWidth=clamp(fwidth(toeLine)*.6,.00011,.0015);
+    float cap=dorsal*band(toeLine,0.0,.00055,joinWidth);
+    float flatlock=dorsal*band(toeLine,.00165,.00024,joinWidth);
+    float heel=1.0-smoothstep(.80,1.0,length(float2((rest.z+.04)/.060,rest.y/.055)));
+    float seam=(1.0-smoothstep(.70,.84,v))*band(min(uv.x,1.0-uv.x),0.0,.0015,.0015);
+    // A pair of curved thread legs per stitch. Integrate to their average
+    // coverage as soon as the loop drops below a pixel.
     float2 grid=float2(uv.x*249.0,v*727.0);
-    float2 footprint=fwidth(grid);
-    float vis=1.0-smoothstep(.39,.99,max(footprint.x,footprint.y));
-    float2 stitch=frac(grid)-.5;
-    float loops=cos(6.283185*(stitch.x+abs(stitch.y)*.73));
-    float detail=vis*(.052*loops+.024*cos(6.283185*stitch.y));
-    float seam=band(min(uv.x,1.0-uv.x),0.0,.0021,.00125);
-    float toeV=v+.0021*cos(uv.x*12.56637)+.004*sin(uv.x*6.283185);
-    float toe=smoothstep(.915,.919,toeV);
-    float cap=band(toeV,.920,.00060,.00049);
-    float flatlock=band(toeV,.917,.00028,.00022);
-    float heel=(1.0-smoothstep(.006,.038,rest.y))*(1.0-smoothstep(-.018,.02,rest.z));
+    float2 cell=grid+float2(.035*sin(grid.y*1.63),.11*cos(grid.x*3.14159));
+    float2 delta=fwidth(grid);
+    float res=max(delta.x,delta.y);
+    float vis=1.0-smoothstep(.29,1.0,res);
+    float2 st=frac(cell)-.5;
+    float theta=6.283185*(st.x+.32*cos(st.y*6.283185));
+    float rib=cos(theta);
+    float legs=cos(6.283185*(abs(st.x)*1.24-abs(st.y+.09)*.68));
+    float loops=.57*legs+.28*rib+.15*cos(st.y*6.283185);
+    float detail=vis*(loops-.035)*(.073+.015*instep+.005*toe);
+    float capStitches=.5+.5*cos(6.283185*(rest.x*766.+toeLine*271.))*(1.-smoothstep(.2,.87,fwidth(rest.x)*766.));
     float d=dot(dye,float3(.26,.63,.11));
     float trans=1.0/(1.0+max(0.0,strain)*1.02);
-    float density=clamp(.195+.00665*den+.091*d+(.082+.028*d)*toe+.05*heel,.05,.93);
-    alpha=1.0-pow(max(.001,1.0-density),trans/max(.204,nv));
-    alpha=sat(alpha+detail+.20*max(0.0,-strain)+.141*cap+.09*flatlock+.193*seam);
-    // Warp and weft produce separate highlights. The lobe follows the
-    // stocking tangent rather than staying attached to the camera.
-    float3 warp=normalize(float3(.025,.04+smoothstep(.637,.848,v)*(-.96)+.96,-smoothstep(.65,.847,v)));
-    warp=normalize(warp-dot(warp,n)*n+float3(.0001,.0001,0.0));
-    float silken=pow(sat(dot(n,H1)),9.0)*exp(-8.0*dot(warp,H1)*dot(warp,H1));
-    float pearly=hsh(floor(grid*1.04));
-    float speck=pow(pearly,7.0)*(.48+.52*vis);
-    float bloom=(.114*strip+.10*hot+.095*silken+.182*kick+.052*bounce)*(1.0+speck*.93);
-    float3 tint=lerp(warm,cool,sat(blue+fres*.76));
-    color=dye*(.46+.63*diff+.13*fill)+tint*(.016+.027*diff+bloom+.122*fres+.13*blue);
-    color+=detail*.52+.016*grain;
-    color*=1.0-(.172-.17*d)*toe-(.178-.122*d)*cap-.28*seam;
-    color+=warm*.046*flatlock;
+    float density=clamp(.188+.00665*den+.083*d+(.149-.038*d)*toe+.049*heel,.05,.93);
+    alpha=1.0-pow(max(.001,1.0-density),trans/max(.204,lerp(nv,sqrt(.70*nv*nv+.30),.67*toePad)));
+    alpha=sat(alpha+detail+.20*max(0.0,-strain)+(.086+.038*capStitches)*cap+.052*flatlock+.123*seam);
+
+    // Softbox reflections have a narrow core across the thread, a longer
+    // falloff along it and a second, cooler lobe at grazing incidence.
+    float3 studioH=normalize(view+float3(-.708,.275,.650));
+    float3 edgeH=normalize(view+float3(.923,.291,-.155));
+    float gl=saturate(_Gloss);
+    float width=lerp(16.,46.,gl)*(1.-.29*instep);
+    float across=dot(course,studioH);
+    float parallelH=dot(warp,studioH);
+    float beam=sat(dot(n,studioH))*exp2(-width*across*across-6.2*parallelH*parallelH);
+    float silk=beam*exp2(-70.*across*across-1.6*parallelH*parallelH);
+    float3 topH=normalize(view+float3(-.18,.855,-.485));
+    float weft=dot(course,topH),alongTop=dot(warp,topH);
+    float dorsalLight=sat(dot(n,topH))*exp2(-12.4*weft*weft-5.1*alongTop*alongTop);
+    float rimU=dot(course,edgeH),rimV=dot(warp,edgeH);
+    float cold=sat(dot(n,edgeH))*exp2(-34.*rimU*rimU-5.3*rimV*rimV);
     float stress=smoothstep(.015,.55,strain);
-    float scatter=.015+.19*silken+.073*kick;
-    color+=stress*scatter*lerp(tint,dye,.36);
+    float grainUV=clothNoise(float2(uv.x*97.,v*92.))-.50;
+    float fuzz=(hsh(floor(float2(uv.x*549.,v*1101.)))-.5)*(1.-smoothstep(.34,1.05,res));
+    float silken=(.279*beam+.125*silk+.155*strip+.052*hot+.312*dorsalLight*ankle);
+    // A progressive upper range preserves soft mids and adds a bright,
+    // concentrated glint at the very top of the slider.
+    float glossGain=.094+1.13*gl+.614*gl*gl*gl;
+    float sheen=glossGain*(.93-.408*toePad-.16*heel)*(.92+.15*stress+.09*grainUV+.19*fuzz+.14*vis*loops);
+    float3 tint=lerp(warm,cool,sat(blue+fres*.76));
+    float3 lights=float3(1.,.921,.86)*silken+float3(.754,.812,1.)*((.243*cold+.084*kick+.089*bounce)*(1.-.34*instep)+.106*fres);
+    color=dye*(.45+.60*diff+.13*fill)+tint*(.013+.023*diff+.091*fres+.088*blue);
+    color+=lights*sheen*(1.-.64*d);
+    // Broad fill from the fabric over the ball and toes softens the silhouette.
+    color+=instep*(.011+.016*diff)*float3(1.,.88,.845)*(1.-d);
+    color+=detail*.61+.017*grain+.008*grainUV;
+    color*=1.0-(.114-.109*d)*toe-.089*heel-(.117-.079*d)*cap-.18*seam;
+    color+=warm*((.073+.059*diff)*(1.-d)*toe+.049*flatlock+.045*cap*capStitches);
+    color+=stress*(.019+.12*silken+.063*kick)*lerp(tint,dye,.36);
     alpha+=stress*.033;
     float crease=rest.y+.002*sin(39.0*uv.x+rest.y*64.0)+.0023*sin(18.8*uv.x+1.8);
-    float bunch=band(rest.y,.104,.015,.017)*(.50+.42*cos(uv.x*12.56637))*exp(-max(0.0,strain)*18.0);
+    float bunch=band(rest.y,.099,.010,.027)*(.44+.34*cos(uv.x*12.56637))*exp(-max(0.0,strain)*18.0);
     float pleat=sin(crease*662.0+1.46*sin(139.0*crease));
-    color+=bunch*.064*pleat;alpha=clamp(alpha-bunch*.059*pleat,0.0,1.0);
+    color+=bunch*.022*pleat;alpha=clamp(alpha-bunch*.019*pleat,0.0,1.0);
     // Fine compression folds fade when the leg straightens or cloth lifts.
     float bend=sat(1.0-(_Rig[6].y*_Rig[9].y+_Rig[7].y*_Rig[10].y+_Rig[8].y*_Rig[11].y));
     float foldAt=rest.y-.493-.065*rest.x-.006*sin(rest.x*52.0+rest.z*16.0);

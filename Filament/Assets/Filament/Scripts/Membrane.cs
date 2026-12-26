@@ -169,7 +169,13 @@ namespace Filament
                 int a=i*3;
                 float x=Pos[a],y=Pos[a+1],z=Pos[a+2];
                 float y0=Form[a+1],z0=Form[a+2];
-                float toe=ramp((.144f-z0)/.038f);
+                // Integrate the smoothstep along the arc instead of blending two
+                // rigid planes. The upper foot needs a broader radius than the sole.
+                float radius=.009f+.039f*ramp((y0-.001f)/.034f);
+                float t=Math.Max(-1,Math.Min(1,(z0-.141f)/radius));
+                float toe=.5f-t*(.75f-.25f*t*t);
+                float hArc=1-t*t;
+                float arc=.1875f*radius*hArc*hArc;
                 float ankle=ramp((y0-.055f)/.075f);
                 float knee=KneeWeight(y0,z0);
                 float push=0,lateral=0;
@@ -186,7 +192,7 @@ namespace Filament
                 for(int j=0;j<3;j++){
                     int k=j*4;
                     float v=Joint(k,x,y,z);
-                    v+=(Joint(k+12,x,y,z)-v)*toe;
+                    v+=(Joint(k+12,x,y,z)-v)*toe+(Rig[k+2]-Rig[k+14])*arc;
                     v+=(Joint(k+24,x,y,z)-v)*ankle;
                     v+=(Joint(k+36,x,y,z)-v)*knee;
                     projected[a+j]=v+push*(Rig[k+26]+Rig[k+38])+.5f*lateral*(Rig[k+24]+Rig[k+36]);

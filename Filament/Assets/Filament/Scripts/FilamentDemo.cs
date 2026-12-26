@@ -11,6 +11,7 @@ namespace Filament
         public enum Colour { Noir, Merlot, Brume, Perle }
         public enum Weave { Plain, Diamond, Strain }
         [Range(10,100)] public float denier = 34;
+        [Range(0,1)] public float gloss = .68f;
         [Range(0,1)] public float returnSpeed = .65f;
         public Colour dye;
         public Weave weave;
@@ -25,12 +26,12 @@ namespace Filament
         static readonly string[] Names={"Side point","Demi-pointe","Together"};
         static readonly float[] Angles={1.88f,2.04f,1.615f};
         static readonly float[] Framing={.924f,.951f,.893f};
-        static readonly float[] FootScale={.452f,.456f,.394f};
+        static readonly float[] FootScale={.407f,.410f,.343f};
         static readonly float[] Widths={.660f,.475f,.368f};
         static readonly Vector3[] Centers={
             new Vector3(.034f,.369f,0),new Vector3(0,.397f,0),new Vector3(0,.372f,0)};
         static readonly Vector3[] Feet={
-            new Vector3(.061f,.135f,.039f),new Vector3(0,.156f,.067f),new Vector3(0,.124f,.06f)};
+            new Vector3(.061f,.102f,.058f),new Vector3(0,.126f,.065f),new Vector3(0,.092f,.068f)};
         void ChangePose(int index){
 #if !UNITY_WEBGL || UNITY_EDITOR
             poseOpen=false;
@@ -185,7 +186,7 @@ namespace Filament
             held=pinned=null;hover=orbit=pan=armed=false;closeUp=foot;
             foreach(var l in legs){l.fabric.Reset();l.time=0;if(repair)l.damage=Vector4.zero;l.Upload();}
             int k=(int)pose;
-            yaw=foot?1.90f:Angles[k];pitch=foot?.245f:.157f;
+            yaw=foot?1.845f:Angles[k];pitch=foot?.444f:.157f;
             pivot=foot?Feet[k]:Centers[k];
             span=Mathf.Max(foot?FootScale[k]:Framing[k],Widths[k]/lens.aspect);
             PositionCamera();
@@ -215,7 +216,7 @@ namespace Filament
             var hem=new Vector4(h.Rig[52],h.Rig[53],h.Rig[54],h.Rig[55]);
             background.SetFloat("_Stance",stance);
             foreach(var m in layers){
-                m.SetVector("_Dye",Dyes[(int)dye]);m.SetFloat("_Den",denier);
+                m.SetVector("_Dye",Dyes[(int)dye]);m.SetFloat("_Den",denier);m.SetFloat("_Gloss",gloss);
                 m.SetFloat("_Mode",(float)weave);m.SetFloat("_Stance",stance);m.SetVector("_Hem",hem);
             }
             foreach(var l in legs){
@@ -373,8 +374,8 @@ namespace Filament
                 button.hover.textColor=wine;button.active.textColor=wine;
             }
             float sc=Mathf.Clamp(Mathf.Min(Screen.height/680f,Screen.width/1000f),.35f,1.6f);
-            float w=Screen.width/sc,h=Screen.height/sc,x=35,y=h*.5f-155;
-            var panel=new Rect(x-8,y-8,213,338);
+            float w=Screen.width/sc,h=Screen.height/sc,x=35,y=h*.5f-187;
+            var panel=new Rect(x-8,y-8,213,397);
             var tools=new Rect(w-475,24,450,46);
             var pop=new Rect(w-467,68,304,56);
             var e=Event.current;
@@ -403,12 +404,14 @@ namespace Filament
             }
             GUI.Label(new Rect(x,y+94,212,28),"Density                "+Mathf.RoundToInt(denier)+" D",small);
             denier=GUI.HorizontalSlider(new Rect(x,y+124,192,18),denier,10,100);
-            GUI.Label(new Rect(x,y+155,212,28),"Return                 "+Mathf.RoundToInt(returnSpeed*100)+" %",small);
-            returnSpeed=GUI.HorizontalSlider(new Rect(x,y+185,192,18),returnSpeed,0,1);
+            GUI.Label(new Rect(x,y+155,212,28),"Lustre                  "+Mathf.RoundToInt(gloss*100)+" %",small);
+            gloss=GUI.HorizontalSlider(new Rect(x,y+185,192,18),gloss,0,1);
+            GUI.Label(new Rect(x,y+214,212,28),"Return                 "+Mathf.RoundToInt(returnSpeed*100)+" %",small);
+            returnSpeed=GUI.HorizontalSlider(new Rect(x,y+244,192,18),returnSpeed,0,1);
             for(int i=0;i<3;i++)
-                if(Chip(new Rect(x+66*i,y+225,62,33),((Weave)i).ToString(),i==(int)weave))weave=(Weave)i;
-            if(Chip(new Rect(x,y+271,66,34),"Tear",allowRuns))allowRuns=!allowRuns;
-            if(Chip(new Rect(x+71,y+271,123,34),pinned!=null?"Release":armed?"Pin on release":"Pin grab",armed||pinned!=null))Latch();
+                if(Chip(new Rect(x+66*i,y+284,62,33),((Weave)i).ToString(),i==(int)weave))weave=(Weave)i;
+            if(Chip(new Rect(x,y+330,66,34),"Tear",allowRuns))allowRuns=!allowRuns;
+            if(Chip(new Rect(x+71,y+330,123,34),pinned!=null?"Release":armed?"Pin on release":"Pin grab",armed||pinned!=null))Latch();
             GUI.Label(new Rect(x,h-54,655,31),"Drag fabric to stretch     /     Right drag to orbit     /     Scroll to zoom     /     Space to pin",small);
             float extension=Mathf.Max(legs[0].fabric.Extension,legs[1].fabric.Extension);
             GUI.Label(new Rect(w-133,h-71,120,42),(100*extension).ToString("0.0")+" cm",label);
