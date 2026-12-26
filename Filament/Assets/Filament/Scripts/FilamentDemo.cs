@@ -58,10 +58,22 @@ namespace Filament
             public Vector3[] points,normals;
             public Vector2[] lift,strain;
             public int[] sample,contact;
-            public float time;
-            public Vector4 damage;
+            readonly Vector4[] wounds=new Vector4[Membrane.MaxRuns];
+            int sentVersion=-1;
+            public void SyncRuns(){
+                if(sentVersion==fabric.RunVersion)return;
+                sentVersion=fabric.RunVersion;
+                for(int i=0;i<fabric.RunCount;i++){
+                    var r=fabric.GetRun(i);
+                    wounds[i]=new Vector4(r.U,r.V,r.Size,r.Slope);
+                }
+                back.SetFloat("_RunCount",fabric.RunCount);
+                front.SetFloat("_RunCount",fabric.RunCount);
+                if(fabric.RunCount==0)return;
+                back.SetVectorArray("_Wounds",wounds);
+                front.SetVectorArray("_Wounds",wounds);
+            }
             public void Upload(){
-                fabric.SetRun(damage.x,damage.y,damage.z);
                 for(int i=0;i<sample.Length;i++){
                     int j=sample[i];
                     points[i]=At(fabric.Pos,j);normals[i]=At(fabric.Normal,j);
@@ -184,7 +196,7 @@ namespace Filament
         }
         void Reframe(bool foot,bool repair=false) {
             held=pinned=null;hover=orbit=pan=armed=false;closeUp=foot;
-            foreach(var l in legs){l.fabric.Reset();l.time=0;if(repair)l.damage=Vector4.zero;l.Upload();}
+            foreach(var l in legs){if(repair)l.fabric.Repair();l.fabric.Reset();l.Upload();}
             int k=(int)pose;
             yaw=foot?1.845f:Angles[k];pitch=foot?.444f:.157f;
             pivot=foot?Feet[k]:Centers[k];
@@ -227,7 +239,7 @@ namespace Filament
                     int k=4*j;l.rows[j]=new Vector4(a[k],a[k+1],a[k+2],a[k+3]);
                 }
                 l.baseLayer.SetVectorArray("_Rig",l.rows);l.back.SetVectorArray("_Rig",l.rows);l.front.SetVectorArray("_Rig",l.rows);
-                var run=l.damage;run.w=l.fabric.Slope;l.back.SetVector("_Wound",run);l.front.SetVector("_Wound",run);
+                l.SyncRuns();
             }
         }
         void Update(){
@@ -256,22 +268,16 @@ namespace Filament
         }
         void Simulate(float dt){
             foreach(var l in legs){
-                if(!allowRuns&&l.damage.z>0){l.time=0;l.damage=Vector4.zero;l.Upload();}
                 var f=l.fabric;
+                if(!allowRuns&&(f.RunCount!=0||f.Held)){f.Repair();if(!f.Moving)l.Upload();}
                 if(!f.Moving)continue;
                 f.Step(dt,returnSpeed);
-                if(allowRuns&&f.Held&&f.Extension>.108f){
-                    l.time+=dt;
-                    if(l.time>.29f){
-                        if(l.damage.z<.01f)l.damage=new Vector4(f.CenterU,f.CenterV,.015f,0);
-                        if(Mathf.Abs(l.damage.y-f.CenterV)<.094f&&Mathf.Abs(Mathf.Repeat(l.damage.x-f.CenterU+.5f,1)-.5f)<.17f){
-                            l.damage.z=Mathf.Min(1.6f,l.damage.z+dt*(l.damage.z<.29f?1.08f:1.76f));
-                            if(l.damage.z>.91f&&l.damage.w==0){
-                                l.damage.w=1;f.Release();if(l==held)held=null;if(l==pinned)pinned=null;armed=false;
-                            }
-                        }
-                    }
-                }else l.time=0;
+                if(allowRuns&&f.AdvanceTear(dt)){
+                    f.Release();
+                    if(l==held)held=null;
+                    if(l==pinned)pinned=null;
+                    armed=false;
+                }
                 l.Upload();
             }
         }

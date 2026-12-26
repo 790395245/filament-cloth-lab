@@ -13,8 +13,8 @@ namespace Filament
         float[] restLen=new float[Q*6],compliance=new float[Q*6],lambda=new float[Q*6];
         float[] vel=new float[3*Q],p=new float[3*Q],before=new float[3*Q],mass=new float[Q],goal=new float[3*Q];
         int edgeCount,ipCount,linkCount,grip;
-        public float RunU,RunV,RunSize,Slope;
-        float[] rolled,severed=new float[Q*6];
+        bool[] rolled,severed=new bool[Q*6];
+        float[] ridge,tangent;
         public int Style;
         public float[] Rig=new float[56];
         public float Side,Hit,CenterU,CenterV;
@@ -42,7 +42,8 @@ namespace Filament
                 }
             }
             Rest=new float[Count*3]; Pos=new float[Count*3]; Normal=new float[Count*3];
-            rolled=new float[Count];Lift=new float[Count];  Strain=new float[Count]; dist=new float[Count]; active=new int[Count];
+            rolled=new bool[Count];ridge=new float[Count];tangent=new float[Count];
+            Lift=new float[Count];  Strain=new float[Count]; dist=new float[Count]; active=new int[Count];
             heap=new int[8*Count+2]; heapKey=new float[8*Count+2];
             Init();
         }
@@ -73,7 +74,7 @@ namespace Filament
             Reset();
         }
         public void Reset(){
-            Held=Moving=false;
+            Held=Moving=false;tearTime=0;
             activeCount=0;ipCount=0;seed=-1;
             Extension=Peak=elapsed=leftover=goalX=goalY=goalZ=0;
             for(int i=0;i<Count*3;i++)Pos[i]=Rest[i];
@@ -150,7 +151,7 @@ namespace Filament
             Rig[48]=px;Rig[49]=pz;Rig[50]=yaw;Rig[51]=heel;
             Rig[52]=shift;Rig[53]=rise;Rig[54]=tilt;Rig[55]=sway;
         }
-        float ramp(float v){
+        static float ramp(float v){
             float x=Math.Min(1,Math.Max(0,v));
             return x*x*(3-2*x);
         }
@@ -199,65 +200,166 @@ namespace Filament
                 }
             }
         }
-        float CourseX(int i){
-            float x=(i%N)/96f-RunU;
-            if(x>.5f)x-=1;
-            if(x<-.5f)x+=1;
-            return x*249-Slope*Math.Max(-18f,Math.Min(20f,(Length[(int)(i/N)]-RunV)*727));
+        // Fixed storage shared by interaction, cloth constraints and the two
+        // material passes. U wraps around the back seam, V is knit length.
+        public const int MaxRuns=16; // matches _Wounds in Filament.shader
+        public const float BreakSize=.91f;
+        public readonly struct Run {
+            public readonly float U,V,Size,Slope,Height,Breadth;
+            internal Run(float u,float v,float size,float side){
+                U=u;V=v;Size=size;
+                Slope=side*.062f+.188f*(float)Math.Sin(59*u+41*v);
+                Height=(.26f+.74f*size)*ramp(size/.19f);
+                Breadth=(.39f+.61f*ramp((size-.04f)/.89f))*(.43f+.57f*size);
+            }
+            public float CourseX(float u,float y){
+                float x=u-U;
+                if(x>.5f)x-=1;
+                if(x<-.5f)x+=1;
+                return x*249-Slope*Math.Max(-18f*Height,Math.Min(20f*Height,y));
+            }
         }
+        readonly Run[] runs=new Run[MaxRuns];
+        public int RunCount {get;private set;}
+        public int OpenCount {get;private set;}
+        public int RunVersion {get;private set;}
+        float tearTime;
+        public Run GetRun(int index){
+            if((uint)index>=(uint)RunCount)throw new ArgumentOutOfRangeException(nameof(index));
+            return runs[index];
+        }
+        public Run[] SaveRuns(){
+            var copy=new Run[RunCount];
+            Array.Copy(runs,copy,RunCount);
+            return copy;
+        }
+        public void RestoreRuns(Run[] saved){
+            if(saved.Length>MaxRuns)throw new ArgumentException("Too many runs",nameof(saved));
+            tearTime=0;
+            if(saved.Length==0&&RunCount==0)return;
+            RunCount=saved.Length;OpenCount=0;
+            for(int k=0;k<RunCount;k++){
+                var r=saved[k];
+                runs[k]=new Run(r.U,r.V,r.Size,Side);
+                if(r.Size>=BreakSize)OpenCount++;
+            }
+            RebuildDamage();
+        }
+        public void Repair(){RestoreRuns(Array.Empty<Run>());}
+
         bool Open(int i){
-            if(RunSize<.31f)return false;
-            float y=(Length[(int)(i/N)]-RunV)*727;
-            float x=CourseX(i);
-            return Math.Abs(x)<6.3f*RunSize && Math.Abs(y)<10*RunSize;
+            float v=Length[i/N],u=(i%N)/(float)N;
+            for(int k=0;k<RunCount;k++){
+                ref readonly var r=ref runs[k];
+                float y=(v-r.V)*727;
+                if(r.Size>=.31f && Math.Abs(y)<10*r.Size && Math.Abs(r.CourseX(u,y))<6.3f*r.Size)return true;
+            }
+            return false;
         }
-        // Relax the knit locally and sever transverse / shear links crossing
-        // the split. The continuous display mesh carries the sub-stitch detail.
-        public void SetRun(float u,float v,float size){
-            if(size==RunSize && (size==0 || (RunU==u&&RunV==v)))return;
-            RunSize=size;RunU=u;RunV=v;
-            Slope=Side*.062f+.188f*(float)Math.Sin(59*u+41*v);
-            float height=(.26f+.74f*size)*ramp(size/.19f);
-            float breadth=(.39f+.61f*ramp((size-.04f)/.89f))*(.43f+.57f*size);
+        // Only a grip on the lip of a tear should extend it. A grip on a long
+        // dropped stitch above or below it can still make a separate opening.
+        int FindRun(float u,float v){
+            int nearest=-1;
+            float best=1;
+            for(int k=0;k<RunCount;k++){
+                ref readonly var r=ref runs[k];
+                float y=(v-r.V)*727;
+                float dy=y/(5f+(y<0?23f:17f)*r.Height);
+                if(Math.Abs(dy)>=1)continue;
+                float dx=(r.CourseX(u,y)+.107f*y)/(4f+12.6f*r.Breadth);
+                float d=dx*dx+dy*dy;
+                if(d<best){best=d;nearest=k;}
+            }
+            return nearest;
+        }
+        // True only on the first breakthrough of this particular tear.
+        // Growing an old rim never removes a different cut at capacity.
+        public bool GrowRun(float u,float v,float increase){
+            if(increase<=0)return false;
+            return GrowAt(FindRun(u,v),u,v,increase);
+        }
+        bool GrowAt(int k,float u,float v,float increase){
+            float size=0;
+            if(k<0){
+                if(RunCount==MaxRuns)return false;
+                k=RunCount++;
+            }else{
+                var old=runs[k];u=old.U;v=old.V;size=old.Size;
+                if(size>=1.6f)return false;
+            }
+            float next=Math.Min(1.6f,size+increase);
+            runs[k]=new Run(u,v,next,Side);
+            bool opened=size<BreakSize&&next>=BreakSize;
+            if(opened)OpenCount++;
+            RebuildDamage();
+            return opened;
+        }
+        public bool AdvanceTear(float dt){
+            if(!Held||Extension<=.108f){tearTime=0;return false;}
+            tearTime+=dt;
+            if(tearTime<=.29f)return false;
+            int k=FindRun(CenterU,CenterV);
+            float increase=dt*(k<0||runs[k].Size<.29f?1.08f:1.76f);
+            // A new site begins with a visible ladder, even on a fast frame.
+            return GrowAt(k,CenterU,CenterV,k<0?.085f+increase:increase);
+        }
+        // Accumulate the union of the cut constraints. Use the strongest local
+        // roll where lips meet so the offsets do not stack or drift over time.
+        void RebuildDamage(){
+            RunVersion++;
+            Array.Clear(ridge,0,Count);
+            Array.Clear(severed,0,edgeCount);
+            for(int k=0;k<RunCount;k++){
+                ref readonly var run=ref runs[k];
+                for(int row=0;row<Rings;row++){
+                    float y=(Length[row]-run.V)*727;
+                    float ey=Math.Abs(y)/(y<0?23:17);
+                    float fade=ramp((run.Height*1.18f-ey)*2.6f)*ramp(run.Size/.35f);
+                    if(fade==0)continue;
+                    float width=9.6f*run.Breadth*(float)Math.Sqrt(Math.Max(0,1-ey/Math.Max(run.Height,.001f)));
+                    for(int col=0;col<N;col++){
+                        int i=row*N+col;
+                        float x=run.CourseX(col/(float)N,y);
+                        float edge=Math.Abs(x)-width;
+                        if(Math.Abs(edge)>=16)continue;
+                        float seam=fade*ramp((16-Math.Abs(edge))*.073f);
+                        float h=.00183f*seam*(.8f+.20f*(float)Math.Sin(y*.48f+x*.62f))/(1+.125f*edge*edge);
+                        if(h<=ridge[i])continue;
+                        ridge[i]=h;tangent[i]=.00196f*seam*Math.Max(-1,Math.Min(1,x*.3f));
+                    }
+                }
+                if(run.Size<.24f)continue;
+                // Edges were emitted in row order. Only examine rows within
+                // reach, plus the two preceding rows for bending constraints.
+                for(int e=0;e<edgeCount;e++){
+                    int a=map[ea[e]],b=map[eb[e]];
+                    float ya=(Length[a/N]-run.V)*727;
+                    if(ya>run.Height*17)break;
+                    float yb=(Length[b/N]-run.V)*727;
+                    if(Math.Abs(ya+yb)>run.Height*34)continue;
+                    float x0=run.CourseX((a%N)/(float)N,ya);
+                    float x1=run.CourseX((b%N)/(float)N,yb);
+                    if(Math.Abs(x1-x0)<23&&((x0<0)!=(x1<0)))severed[e]=true;
+                }
+            }
             int first=Count,last=-1;
             for(int i=0;i<Count;i++){
-                int a=3*i;
-                float y=(Length[(int)(i/N)]-RunV)*727;
-                if(rolled[i]==0 && (size==0 || Math.Abs(y)>70))continue;
-                float x=CourseX(i);
-                if(rolled[i]==0 && Math.Abs(x)>33)continue;
-                float ey=Math.Abs(y)/(y<0?23:17);
-                float fade=ramp((height*1.18f-ey)*2.6f)*ramp(size/.35f);
-                float width=9.6f*breadth*(float)Math.Sqrt(Math.Max(0,1-ey/Math.Max(height,.001f)));
-                float edge=Math.Abs(x)-width;
-                float seam=fade*ramp((16-Math.Abs(edge))*.073f);
-                if(rolled[i]==0&&seam==0)continue;
-                int l=(i%N==0?i+N-1:i-1)*3,r=(i%N==N-1?i-N+1:i+1)*3;
+                if(ridge[i]==0&&!rolled[i])continue;
+                int a=i*3,l=(i%N==0?i+N-1:i-1)*3,r=(i%N==N-1?i-N+1:i+1)*3;
                 float tx=Form[r]-Form[l],ty=Form[r+1]-Form[l+1],tz=Form[r+2]-Form[l+2];
-                float t=.00196f*seam*Math.Max(-1,Math.Min(1,x*.3f))/(float)Math.Sqrt(tx*tx+ty*ty+tz*tz+1e-10f);
-                float ridge=.00183f*seam*(.8f+.20f*(float)Math.Sin(y*.48f+x*.62f))/(1+.125f*edge*edge);
+                float t=ridge[i]==0?0:tangent[i]/(float)Math.Sqrt(tx*tx+ty*ty+tz*tz+1e-10f);
                 for(int c=0;c<3;c++){
                     int j=a+c;
-                    float val=Form[j]+(offset[i]+ridge)*RefN[j]+(Form[r+c]-Form[l+c])*t;
+                    float val=Form[j]+(offset[i]+ridge[i])*RefN[j]+(Form[r+c]-Form[l+c])*t;
                     float diff=val-Rest[j];
                     Pos[j]=Moving?Pos[j]+diff:val;
                     Rest[j]=val;
                 }
-                rolled[i]=seam;
+                rolled[i]=ridge[i]>0;
                 first=Math.Min(first,i);last=Math.Max(last,i);
             }
-            if(last>=first){
-                for(int i=Math.Max(0,first-N-1);i<Math.Min(Count,last+N+2);i++)Recompute(i);
-            }
-            for(int e=0;e<edgeCount;e++){
-                int a=map[ea[e]],b=map[eb[e]];
-                severed[e]=0;
-                if(size<.24f)continue;
-                float y=(.5f*(Length[(int)(a/N)]+Length[(int)(b/N)])-v)*727;
-                if(Math.Abs(y)>height*17)continue;
-                float x0=CourseX(a),x1=CourseX(b);
-                if(Math.Abs(x1-x0)<23&&((x0<0&&x1>=0)||(x1<0&&x0>=0)))severed[e]=1;
-            }
+            if(last>=first)
+                for(int i=Math.Max(0,first-2*N);i<Math.Min(Count,last+2*N+1);i++)Recompute(i);
         }
         // Ray/triangle picking is performed on the live shell. No collider cooking.
         public bool Pick(float ox,float oy,float oz,float rx,float ry,float rz,float stance) {
@@ -316,7 +418,7 @@ namespace Filament
         // and allow slightly more reach along the warp than across the weft.
         public void Grab() {
             if(seed<Start*N)return;
-            grip=seed;
+            grip=seed;tearTime=0;
             for(int k=0;k<activeCount;k++){
                 int i=active[k];
                 for(int c=0;c<3;c++)Pos[i*3+c]=Rest[i*3+c];
@@ -384,7 +486,7 @@ namespace Filament
             float f=Math.Min(1,.212f/Math.Max(.0001f,(float)Math.Sqrt(x*x+y*y+z*z)));
             goalX=x*f;goalY=y*f;goalZ=z*f;
         }
-        public void Release(){Held=false;goalX=goalY=goalZ=0;elapsed=0;}
+        public void Release(){Held=false;tearTime=0;goalX=goalY=goalZ=0;elapsed=0;}
         // XPBD distance constraints. Independent multipliers for warp,
         // weft, shear and second-neighbour bending approximations.
         void Integrate(float dt,float elasticity) {
@@ -419,7 +521,7 @@ namespace Filament
             for(int it=0;it<4;it++){
                 for(int k=0;k<linkCount;k++){
                     int e=list[it%2==0?k:linkCount-1-k];
-                    if(severed[e]>0)continue;
+                    if(severed[e])continue;
                     int a=ea[e]*3,b=eb[e]*3;
                     float x=p[a]-p[b],y=p[a+1]-p[b+1],z=p[a+2]-p[b+2];
                     float len=(float)Math.Sqrt(x*x+y*y+z*z+1e-14f);

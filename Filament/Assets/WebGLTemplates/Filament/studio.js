@@ -3,7 +3,7 @@
 (()=>{
 const $=s=>document.querySelector(s);
 const canvas=$('#stage'),status=$('#loading'),handle=$('#handle');
-let player=null,flags=32,sceneReady=false,loaded=false,lastPose=3;
+let player=null,flags=32,lastCounts=-1,sceneReady=false,loaded=false,lastPose=3;
 const names={3:'侧向轻点',5:'双脚踮起',7:'并拢静立'};
 const active=new Map();
 let pending=null,pinch=0,cursorX=0,cursorY=0;
@@ -44,6 +44,18 @@ window.filamentState=(cm,bits,key)=>{
  $('#lock').classList.toggle('on',on(24));
  $('#rip').classList.toggle('on',on(512));
  $('#rip').setAttribute('aria-pressed',String(on(512)));
+ // Packed counts follow the original interaction bits from BrowserInput.
+ const left=(bits>>>11)&31,right=(bits>>>16)&31,limit=(bits>>>21)&31;
+ if((bits>>>11)!==lastCounts||on(512)===$('#runs').hidden){
+  lastCounts=bits>>>11;
+  $('#runs').hidden=!on(512);
+  for(const [id,count] of [['#leftRuns',left],['#rightRuns',right]]){
+   $(id).textContent=count+'/'+limit;
+   $(id).classList.toggle('full',count===limit);
+  }
+  $('#dragHint').textContent=!on(512)?'按住布面拖拽':(left===limit||right===limit)?'已达单侧上限 · 关闭修复':
+    left+right?'换位置继续撕':'拉至 11 cm 保持一秒';
+ }
  $('#motion').setAttribute('aria-pressed',String(on(32)));
  $('#motion span').textContent=on(32)?'自然动作':'已定格';
  $('#pose').classList.toggle('on',on(32));

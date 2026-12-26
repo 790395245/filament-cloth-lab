@@ -13,9 +13,12 @@ namespace Filament {
         void Report(bool force=false){
 #if UNITY_WEBGL && !UNITY_EDITOR
             int d=Mathf.RoundToInt(1000*Mathf.Max(legs[0].fabric.Extension,legs[1].fabric.Extension));
+            var right=legs[0].fabric;var left=legs[1].fabric;
             int flags=(hover?1:0)|(held!=null?2:0)|(orbit||pan?4:0)|(armed?8:0)|(pinned!=null?16:0)
                     |(idle?32:0)|(closeUp?64:0)|(clean?128:0)|(playing?256:0)|(allowRuns?512:0)
-                    |(legs[0].damage.w>0||legs[1].damage.w>0?1024:0);
+                    |(right.OpenCount+left.OpenCount>0?1024:0);
+            // Each five-bit count includes developing ladders as well as open holes.
+            flags|=(left.RunCount<<11)|(right.RunCount<<16)|(Membrane.MaxRuns<<21);
             if(force||flags!=lastFlags||lastDistance!=d||lastPose!=(int)pose){
                 lastFlags=flags;lastDistance=d;lastPose=(int)pose;
                 FilamentState(d*.1f,flags,PoseKeys[lastPose]);

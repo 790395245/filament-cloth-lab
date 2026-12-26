@@ -13,6 +13,56 @@ internal static class Smoke {
             }
         }
     }
+    static int MultiTear(byte[] data,int side){
+        var f=new Membrane(data,side){Style=2};
+        var original=(float[])f.Rest.Clone();
+        float x=.061f*side;
+        float[] heights={.332f,.212f,.438f};
+        int count=0;
+        foreach(float y in heights){
+            Check(f.Pick(x,y,1,0,0,-1,.65f),"No intact cloth at "+y);
+            f.Grab();f.Pull(.16f*side,.022f,.014f);
+            bool torn=false;
+            for(int j=0;j<95&&!torn;j++){
+                f.Step(1/60f,.65f);
+                torn=f.AdvanceTear(1/60f);
+            }
+            Check(torn&&f.OpenCount==++count&&f.RunCount==count,"Failed to open independent hole at "+y);
+            f.Release();
+            for(int j=0;j<47;j++)f.Step(1/60f,.65f);
+            Validate(f);
+            for(int j=0;j<count;j++)
+                Check(!f.Pick(x,heights[j],1,0,0,-1,.65f),"Old gap became grabbable");
+        }
+        var saved=f.SaveRuns();
+        var damaged=(float[])f.Rest.Clone();
+        f.Reset();
+        Check(f.RunCount==3&&f.OpenCount==3,"Pose reset erased holes");
+        var first=f.GetRun(0);
+        Check(!f.GrowRun(first.U+.045f,first.V,.35f),"Rim opened twice");
+        Check(f.RunCount==3&&f.GetRun(0).Size>first.Size&&f.GetRun(1).Size==saved[1].Size,"Rim changed another run");
+        f.Repair();f.RestoreRuns(saved);
+        for(int j=0;j<damaged.Length;j++)Check(Math.Abs(damaged[j]-f.Rest[j])<1e-6f,"Restore drift");
+        Check(f.OpenCount==3,"Restore lost openings");
+        f.Repair();
+        f.GrowRun(.99f,.41f,.62f);f.GrowRun(.013f,.41f,.34f);
+        Check(f.RunCount==1&&f.OpenCount==1,"Seam did not wrap");
+        f.GrowRun(.99f,.457f,.95f);
+        Check(f.RunCount==2&&f.OpenCount==2,"Adjacent ladder blocked a new tear");
+        f.Repair();
+        for(int i=0;i<Membrane.MaxRuns;i++)
+            Check(f.GrowRun(.15f+(i%4)*.20f,.26f+(i/4)*.105f,.95f),"Capacity "+i);
+        Check(!f.GrowRun(.9f,.19f,1f)&&f.RunCount==Membrane.MaxRuns&&f.OpenCount==Membrane.MaxRuns,"Capacity overwritten");
+        Check(f.GetRun(0).U==.15f,"Oldest run lost");
+        f.GrowRun(.195f,.26f,.22f);
+        Check(f.GetRun(0).Size>1f,"Cannot extend a rim at capacity");
+        Validate(f);f.Repair();f.Reset();
+        Check(f.RunCount==0&&f.OpenCount==0,"Repair counter");
+        for(int j=0;j<original.Length;j++)Check(Math.Abs(f.Rest[j]-original[j])<1e-6f,"Multiple repair drift");
+        Check(f.Pick(x,heights[0],1,0,0,-1,.65f),"Grip after repair");
+        Console.WriteLine($"Side {side}: three openings, rim, restore, seam, adjacent, capacity and repair OK");
+        return heights.Length+6;
+    }
     static void Main(){
         var data=File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory,"Form.bytes"));
         int cases=0;
@@ -57,12 +107,12 @@ internal static class Smoke {
             f.Grab();f.Pull(.159f*side,.025f,.016f);
             for(int j=0;j<35;j++){
                 f.Step(.016f,.6f);
-                f.SetRun(f.CenterU,f.CenterV,(j+1)*.027f);
+                f.GrowRun(f.CenterU,f.CenterV,.027f);
             }
             Validate(f);
             f.Release();
             for(int j=0;j<47;j++)f.Step(1/60f,.6f);
-            Check(!f.Moving&&f.RunSize>.90f,"Run should survive release");
+            Check(!f.Moving&&f.OpenCount==1,"Run should survive release");
             int changed=0;
             for(int j=0;j<clean.Length;j++)if(Math.Abs(clean[j]-f.Rest[j])>.0001f)changed++;
             Check(changed>10&&changed<2500,"Unexpected damaged region");
@@ -71,7 +121,7 @@ internal static class Smoke {
             f.Grab();f.Pull(.14f*side,.035f,.03f);
             for(int j=0;j<9;j++)f.Step(.016f,.65f);
             Validate(f);f.Reset();
-            f.SetRun(0,0,0);Validate(f);
+            f.Repair();Validate(f);
             Check(f.Pick(midX,.332f,1,0,0,-1,.65f),"Missing cloth after repair");
             for(int j=0;j<clean.Length;j++)Check(Math.Abs(clean[j]-f.Pos[j])<.000001f,"Repair drift");
             cases+=3;
@@ -127,6 +177,7 @@ internal static class Smoke {
             Console.WriteLine($"Pose {3+pose*2}, phase {t}, anterior depth {depth*1000:F1} mm");
             cases++;
         }
+        foreach(int side in new[]{-1,1})cases+=MultiTear(data,side);
         Console.WriteLine($"PASS {cases} cases");
     }
 }

@@ -63,6 +63,11 @@ input{background:linear-gradient(to right,var(--accent) var(--v),#ffffff35 var(-
 footer{text-shadow:0 1px 6px #130e17}
 #controls{margin-top:22px;display:flex;align-items:center;justify-content:space-between}
 #rip{font-size:13px}
+#runs{margin-top:12px;font-size:12px;color:#e4d3c0;line-height:1.6}
+#runs:not([hidden]){display:flex;align-items:center;justify-content:space-between}
+#runs b{font-weight:500;color:#f1dfc7;font-variant-numeric:tabular-nums}
+#runs b.full{color:#ffb282}
+@media(min-width:691px) and (min-height:511px){#runs{position:absolute;left:0;right:0}}
 #rip i{width:31px;height:18px;border-radius:20px;background:#695f67;padding:3px}
 #rip i:before{content:'';display:block;width:12px;height:12px;border-radius:50%;background:white;transition:transform .2s}
 #rip.on i{background:#c39970}#rip.on i:before{transform:translateX(13px)}
@@ -165,8 +170,9 @@ footer{pointer-events:none}
 <label class="group" for="spring">回弹速度 <output id="springVal"></output></label>
 <input type="range" id="spring" value="65" min="0" max="100">
 <div id="styles"><button class="current">素面</button><button>菱纹</button><button>应变</button></div>
-<div id="controls"><button id="rip" aria-pressed="false" title="持续拉伸 11 厘米以上，关闭可修复"><i></i>撕裂</button><button id="lock" title="拖拽时按空格可固定">固定拉点</button></div></aside>
-<footer><div id="guide"><span><svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="7"/><path d="M5 10h14m-7-8v8M8 8V6l2-2v4" /></svg><b>按住布面拖拽</b></span><span>拖动空白处旋转</span><span>滚轮缩放</span><span>空格固定拉点</span></div>
+<div id="controls"><button id="rip" aria-pressed="false" aria-controls="runs" title="拉伸约 11 厘米并保持一秒，换位置可继续撕。关闭后全部修复"><i></i>撕裂</button><button id="lock" title="拖拽时按空格可固定">固定拉点</button></div>
+<div id="runs" hidden aria-live="polite" aria-atomic="true"><span>撕裂点</span><span>左 <b id="leftRuns"></b></span><span>右 <b id="rightRuns"></b></span></div></aside>
+<footer><div id="guide"><span><svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="7"/><path d="M5 10h14m-7-8v8M8 8V6l2-2v4" /></svg><b id="dragHint">按住布面拖拽</b></span><span>拖动空白处旋转</span><span>滚轮缩放</span><span>空格固定拉点</span></div>
 <div class="meter"><label>拉伸距离</label><div><span id="read">0.0</span> <em>cm</em></div><div id="gauge"></div></div></footer>
 <div id="handle"></div><div hidden id="err"></div>
 <script>

@@ -8,7 +8,7 @@ namespace Filament {
             public bool clean,foot,runs;
             public float yaw,pitch,span,density,phase;
             public Vector3 pivot;
-            public Vector4 rightDamage,leftDamage;
+            public Membrane.Run[] rightDamage,leftDamage;
         }
         Bookmark restore;
         bool playing;
@@ -18,7 +18,7 @@ namespace Filament {
             if(playing||held!=null||orbit||pan)return;
             restore=new Bookmark{pose=pose,colour=dye,weave=weave,clean=clean,foot=closeUp,runs=allowRuns,
                 yaw=yaw,pitch=pitch,span=span,density=denier,phase=stance,pivot=pivot,
-                rightDamage=legs[0].damage,leftDamage=legs[1].damage};
+                rightDamage=legs[0].fabric.SaveRuns(),leftDamage=legs[1].fabric.SaveRuns()};
 #if !UNITY_WEBGL || UNITY_EDITOR
             poseOpen=false;
 #endif
@@ -32,8 +32,9 @@ namespace Filament {
             yaw=restore.yaw;pitch=restore.pitch;span=restore.span;pivot=restore.pivot;closeUp=restore.foot;
             denier=restore.density;stance=restore.phase;held=pinned=null;
             foreach(var l in legs){
-                l.fabric.Style=lastStyle;l.fabric.Reset();l.time=0;
-                l.damage=l.fabric.Side>0?restore.rightDamage:restore.leftDamage;l.Upload();
+                l.fabric.Style=lastStyle;
+                l.fabric.RestoreRuns(l.fabric.Side>0?restore.rightDamage:restore.leftDamage);
+                l.fabric.Reset();l.Upload();
             }
             PositionCamera();UpdateMaterials();Report(true);
         }

@@ -12,7 +12,7 @@ Shader "Filament/Double Knit"
         [HideInInspector] _WriteDepth ("Depth", Float) = 0
         [HideInInspector] _Leg ("Side", Float) = 1
         [HideInInspector] _Stance ("Pose", Float) = 0
-        [HideInInspector] _Wound ("Wound", Vector) = (0,0,0,0)
+        [HideInInspector] _RunCount ("Run count", Float) = 0
     }
     SubShader
     {
@@ -32,7 +32,9 @@ Shader "Filament/Double Knit"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
             #include "Packages/com.unity.render-pipelines.core/ShaderLibrary/Color.hlsl"
             CBUFFER_START(UnityPerMaterial)
-            float4 _Dye, _Wound;
+            float4 _Dye;
+            float4 _Wounds[16]; // Membrane.MaxRuns
+            float _RunCount;
             float _Gloss, _Den, _Mode, _Kind, _Side, _Leg, _Stance;
             float3 _Lens;
             float4 _Rig[12], _Hem;
@@ -136,7 +138,7 @@ float clothNoise(float2 p) {
     float2 i=floor(p),u=frac(p);u=u*u*(3.0-2.0*u);
     return lerp(lerp(hsh(i),hsh(i+float2(1,0)),u.x),lerp(hsh(i+float2(0,1)),hsh(i+float2(1,1)),u.x),u.y);
 }
-float4 shade(float3 world, float3 rest, float3 normalWS,float3 view,float2 uv,float strain,float3 dye,float den,float mode,float kind,float side,float leg,float4 wound,float2 pixel) {
+float4 shade(float3 world, float3 rest, float3 normalWS,float3 view,float2 uv,float strain,float3 dye,float den,float mode,float kind,float side,float leg,float2 pixel) {
     float3 n=normalize(normalWS)*side;
     float nv=sat(dot(n,view));
     float edge=1.0-nv;
@@ -328,11 +330,18 @@ float4 shade(float3 world, float3 rest, float3 normalWS,float3 view,float2 uv,fl
     // A run is a group of dropped wales. Distances are measured in stitches,
     // not world or screen space. Surviving weft threads remain attached to
     // the knit even while the surface is being stretched.
-    if(wound.z>.001) {
+    // Compute derivatives before branching on the local stitch footprint.
+    float aaRun=clamp(.49*max(delta.x,delta.y),.064,1.15);
+    float initialAlpha=alpha;
+    float3 cloth=color;
+    float strongest=0.0;
+    [loop] for(int site=0;site<(int)_RunCount;site++) {
+        float4 wound=_Wounds[site];
         float2 r=float2(frac(uv.x-wound.x+.5)-.5,v-wound.y)*float2(249.0,727.0);
         float amount=wound.z;
-        float2 res=fwidth(r);
-        float aa=clamp(.49*max(res.x,res.y),.064,1.15);
+        // Include all dropped stitches, even beyond the visible opening.
+        if(abs(r.x)>43.0 || abs(r.y)>4.0+107.0*(.20+.80*amount))continue;
+        float aa=aaRun;
         float seed=frac(wound.x*12.83+wound.y*3.87+leg*.57)*49.0;
         float tilt=wound.w;
         float pull=smoothstep(.04,1.75,strain);
@@ -426,12 +435,19 @@ float4 shade(float3 world, float3 rest, float3 normalWS,float3 view,float2 uv,fl
         float border=(1.0-smoothstep(.14,.63+aa,abs(rip-.21)))*(.31+.61*tufts)*smoothstep(.06,.33,amount);
         float rimFold=(1.0-smoothstep(.0,2.6+aa,abs(rip-.91)))*smoothstep(.06,.37,amount);
         float tension=clamp(.46*gather+.40*spine+.45*border+.26*rimFold,0.0,1.0);
-        float intactAlpha=alpha*(1.0-ladder*(.85-.41*loopsLeft));
+        float intactAlpha=initialAlpha*(1.0-ladder*(.85-.41*loopsLeft));
         intactAlpha+=.18*track*loopsLeft+.15*track*rib+.52*tension;
         float fuzz=max(links,fluff+.37*border);
-        alpha=lerp(intactAlpha,fuzz,gap);
+        // Merge transparencies before shading. A crossing ladder must never
+        // fill an existing opening or double the opacity of the rolled lip.
+        float localAlpha=lerp(intactAlpha,fuzz,gap);
+        alpha=(localAlpha<initialAlpha || alpha<initialAlpha)
+            ? min(alpha,localAlpha) : max(alpha,localAlpha);
+        float effect=gap*2.0+max(tension,ladder);
+        if(effect<=strongest)continue;
+        strongest=effect;
         float3 yarn=dye*(.59+.45*diff+.48*d)+warm*(.020+.118*silken+.048*tufts);
-        color=lerp(color,yarn,clamp(tension*.81+gap+.22*ladder,0.0,1.0));
+        color=lerp(cloth,yarn,clamp(tension*.81+gap+.22*ladder,0.0,1.0));
         color+=tint*(.063*gather*tufts+.094*gap*links*(.75+.70*meander));
         color*=(1.0-(.19*rimFold+.12*spine)*(1.0-d));
     }
@@ -439,7 +455,7 @@ float4 shade(float3 world, float3 rest, float3 normalWS,float3 view,float2 uv,fl
 }
 
             float4 frag(v2f i):SV_Target {
-                float4 col=shade(i.world,i.rest,i.norm,_Lens,i.data.xy,i.data.z,_Dye.rgb,_Den,_Mode,_Kind,_Side,_Leg,_Wound,i.pos.xy);
+                float4 col=shade(i.world,i.rest,i.norm,_Lens,i.data.xy,i.data.z,_Dye.rgb,_Den,_Mode,_Kind,_Side,_Leg,i.pos.xy);
                 #ifndef UNITY_COLORSPACE_GAMMA
                 col.rgb=SRGBToLinear(max(.0,col.rgb));
                 #endif
